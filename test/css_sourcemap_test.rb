@@ -196,15 +196,11 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     assert_equal without.source, with.source
   end
 
-  # Sass drops `//` comments, so adding some to the entry moves its rules
-  # without changing the CSS.
-  def move_rules_down
-    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
-  end
-
   test 'an edit that only moves the rules changes the etag, so the map gets a new URL' do
     before = environment(sourcemap: :headers).find('app.css').export
-    move_rules_down
+    # Sass drops `//` comments, so adding some moves the rules without
+    # changing the CSS
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
     after = environment(sourcemap: :headers).find('app.css').export
 
     assert_equal before.source, after.source
@@ -216,7 +212,7 @@ class CSSSourcemapTest < ActiveSupport::TestCase
 
   test 'precompiling after an edit that only moves the rules writes the new map' do
     Condenser::Manifest.new(environment(sourcemap: :headers), dir: @dir).compile('app.css')
-    move_rules_down
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
     env = environment(sourcemap: :headers)
     Condenser::Manifest.new(env, dir: @dir).compile('app.css')
     export = env.find('app.css').export
@@ -226,7 +222,7 @@ class CSSSourcemapTest < ActiveSupport::TestCase
 
   test 'without a map, an edit that only moves the rules keeps the etag' do
     before = environment(sourcemap: false).find('app.css').export
-    move_rules_down
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
     after = environment(sourcemap: false).find('app.css').export
 
     assert_equal before.source, after.source
