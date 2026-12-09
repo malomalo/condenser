@@ -26,8 +26,10 @@ class Condenser::TerserMinifier < Condenser::NodeProcessor
       # # 'inputSourceMap'
     }.merge(@options)
     # Maps the minified code back through the exporter's map. Without a
-    # url Terser adds no sourceMappingURL comment; Asset#export does.
-    opts[:sourceMap] = { content: input[:sourcemap] } if input[:sourcemap]
+    # url Terser adds no sourceMappingURL comment; Asset#export does. Since
+    # Terser 5.51.3 the input map's sourcesContent is only kept with
+    # includeSources.
+    opts[:sourceMap] = { content: input[:sourcemap], includeSources: true } if input[:sourcemap]
 
     result = exec_runtime(<<-JS, logger: environment.logger)
       const Terser = require("#{npm_module_path('terser')}");
