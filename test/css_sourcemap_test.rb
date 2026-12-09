@@ -196,6 +196,39 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     assert_equal without.source, with.source
   end
 
+  test 'an edit that only moves the rules changes the etag, so the map gets a new URL' do
+    before = environment(sourcemap: :headers).find('app.css').export
+    # Sass drops `//` comments, so adding some moves the rules without
+    # changing the CSS
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
+    after = environment(sourcemap: :headers).find('app.css').export
+
+    assert_equal before.source, after.source
+    assert_not_equal before.sourcemap, after.sourcemap
+    assert_not_equal before.etag, after.etag
+    assert_not_equal before.sourcemap_path, after.sourcemap_path
+    assert_equal ['app.scss', 5, 0], original_position(after.source, JSON.parse(after.sourcemap), 'body{')
+  end
+
+  test 'precompiling after an edit that only moves the rules writes the new map' do
+    Condenser::Manifest.new(environment(sourcemap: :headers), dir: @dir).compile('app.css')
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
+    env = environment(sourcemap: :headers)
+    Condenser::Manifest.new(env, dir: @dir).compile('app.css')
+    export = env.find('app.css').export
+
+    assert_equal export.sourcemap, File.read(File.join(@dir, export.sourcemap_path))
+  end
+
+  test 'without a map, an edit that only moves the rules keeps the etag' do
+    before = environment(sourcemap: false).find('app.css').export
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
+    after = environment(sourcemap: false).find('app.css').export
+
+    assert_equal before.source, after.source
+    assert_equal before.etag, after.etag
+  end
+
   test 'the etag and output change between values without an exporter or minifier' do
     exports = [false, true, :linked, :headers].to_h do |value|
       env = environment(sourcemap: value)

@@ -723,6 +723,9 @@ class Condenser
       process
       digestor = @environment.digestor.new
       digestor << @source
+      # The map can change when the source doesn't, e.g. when Sass drops the
+      # comments an edit added, and it's at the export's URL plus ".map"
+      digestor << @sourcemap if @environment.sourcemap && @sourcemap
       all_dependenies(export_dependencies, Set.new, :export_dependencies) do |dep|
         digestor << dep.source
       end
