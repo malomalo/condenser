@@ -5,7 +5,12 @@
 ### Added
 
 - CSS source maps. With `Condenser.new(sourcemap: true | :linked | :headers)`, `SassTransformer` compiles with Dart Sass's source map, whose `sources` are the stylesheets' logical paths (`app.scss`, `partials/colors.scss`, `node_modules/<package>/_index.scss`, through the importer's `source_map_url`) with `sourcesContent`. The map is made when the stylesheet is processed, so it's cached with it, and `Asset#export` starts from it; `true` and `:linked` end the CSS with a `/*# sourceMappingURL= */` comment, and `Condenser::Server` serves `<name>-<etag>.css.map` and sends the `SourceMap` header for `true` and `:headers`, as for JavaScript. Precompiling writes the `.css.map` and lists it as `sourcemap` in the manifest. `sass_config` can't set `source_map` or `source_map_include_sources`.
-- Processors that rewrite CSS clear `input[:sourcemap]`, since their output no longer matches it: `CSSMediaCombinerProcessor`, `PurgeCSSProcessor`, `TailwindProcessor`, `LightningCSSExporter`, `LightningCSSMinifier`, `SassMinifier` and `RollupProcessor`. The `lightningcss` gem has no source map support, so with the default `text/css` minifier an exported stylesheet has no map; unregister the minifier in development to get one.
+- `LightningCSSExporter` and `LightningCSSMinifier` (the default `text/css` minifier) make a map of their output when the `sourcemap` setting is on, chained through the incoming map, so minified CSS maps back to its `.scss` sources and a plain `.css` stylesheet gets a map of its own. Sources nothing maps to, such as the CSS Sass output, which Lightning CSS keeps, are dropped. They can't be given `source_map`, `input_source_map` or `project_root`.
+- Processors that rewrite CSS without updating `input[:sourcemap]` clear it, since their output no longer matches it: `CSSMediaCombinerProcessor`, `PurgeCSSProcessor`, `TailwindProcessor`, `SassMinifier` and `RollupProcessor`.
+
+### Breaking changes / upgrade notes
+
+- `LightningCSSExporter` and `LightningCSSMinifier` need `gem 'lightningcss', '>= 1.33.0.3'`, the first version with source maps. It also raises an `OptionError` for an unknown browser in `targets:`.
 
 ### Fixed / improved
 

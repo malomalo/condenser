@@ -50,8 +50,8 @@ class CSSSourcemapTest < ActiveSupport::TestCase
   end
 
   # sourcemap is set only through Condenser.new, so passing it replaces @env.
-  # The default minifier, LightningCSSMinifier, clears the map, so it's
-  # unregistered unless the test is about it.
+  # The default minifier, LightningCSSMinifier, is unregistered unless the
+  # test is about it, so the CSS is as Sass outputs it.
   def css(sourcemap: nil, minifier: false)
     @env = environment(sourcemap: sourcemap) unless sourcemap.nil?
     @env.unregister_minifier('text/css') unless minifier
@@ -215,26 +215,55 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     assert_not_nil environment(sourcemap: :headers).export_pipeline_digest('image/png')
   end
 
-  test 'LightningCSSMinifier, the default minifier, exports no map' do
+  test 'LightningCSSMinifier, the default minifier, maps the minified CSS back through the Sass map' do
     css(sourcemap: true, minifier: true)
     export = @env.find('app.css').export
+    map = JSON.parse(export.sourcemap)
 
     assert_instance_of Condenser::LightningCSSMinifier, @env.minifier_for('text/css')
-    assert_equal ['partials/colors.scss', 'app.scss'], JSON.parse(@env.find('app.css').sourcemap)['sources']
+    assert_equal "#{'.from-partial{padding:1px}body{color:red}body .nested{margin:0}'}\n/*# sourceMappingURL=#{File.basename(export.path)}.map */\n", export.source
+    assert_equal "#{export.path}.map", export.sourcemap_path
+    # Not the CSS Sass output, which Lightning CSS keeps as a source nothing maps to
+    assert_equal ['partials/colors.scss', 'app.scss'], map['sources']
+    assert_equal [File.read(File.join(@path, 'partials/colors.scss')), File.read(File.join(@path, 'app.scss'))], map['sourcesContent']
+
+    # Lightning CSS maps each rule, not each declaration
+    assert_equal ['partials/colors.scss', 1, 0], original_position(export.source, map, '.from-partial')
+    assert_equal ['app.scss', 3, 0], original_position(export.source, map, 'body{')
+    assert_equal ['app.scss', 5, 2], original_position(export.source, map, 'body .nested')
+  end
+
+  test 'LightningCSSMinifier maps a plain stylesheet to itself' do
+    css(sourcemap: true, minifier: true)
+    file 'plain.css', ".a {\n  user-select: none;\n}\n\n.b { color: red; }\n"
+    export = @env.find('plain.css').export
+    map = JSON.parse(export.sourcemap)
+
+    assert_equal ['plain.css'], map['sources']
+    assert_equal [File.read(File.join(@path, 'plain.css'))], map['sourcesContent']
+    assert_equal ['plain.css', 0, 0], original_position(export.source, map, '.a{')
+    assert_equal ['plain.css', 4, 0], original_position(export.source, map, '.b{')
+  end
+
+  test 'LightningCSSMinifier makes no map without the sourcemap setting' do
+    css(minifier: true)
+    export = @env.find('app.css').export
+
     assert_equal '.from-partial{padding:1px}body{color:red}body .nested{margin:0}', export.source
     assert_nil export.sourcemap
-    assert_nil export.sourcemap_path
     assert_nil export.to_json.fetch(:sourcemap)
   end
 
-  test 'LightningCSSExporter clears the map' do
+  test 'LightningCSSExporter maps its output back through the Sass map' do
     css(sourcemap: true)
     @env.register_exporter('text/css', Condenser::LightningCSSExporter.new(targets: { safari: 12 }))
-    export = @env.find('app.css').export
+    file 'select.scss', "// Prefixed for Safari 12\n.a { user-select: none; }\n"
+    export = @env.find('select.css').export
+    map = JSON.parse(export.sourcemap)
 
-    assert_equal ".from-partial {\n  padding: 1px;\n}\n\nbody {\n  color: red;\n}\n\nbody .nested {\n  margin: 0;\n}\n", export.source
-    assert_nil export.sourcemap
-    assert_not_includes export.source, 'sourceMappingURL'
+    assert_equal ".a {\n  -webkit-user-select: none;\n  user-select: none;\n}\n/*# sourceMappingURL=#{File.basename(export.path)}.map */\n", export.source
+    assert_equal ['select.scss'], map['sources']
+    assert_equal ['select.scss', 1, 0], original_position(export.source, map, '.a {')
   end
 
   test 'SassMinifier clears the map' do
@@ -391,7 +420,8 @@ class CSSSourcemapTest < ActiveSupport::TestCase
   end
 
   test 'the server 404s the map when the minifier clears it' do
-    css(sourcemap: true, minifier: true)
+    css(sourcemap: true)
+    @env.register_minifier('text/css', RewritingMinifier.new)
     export = @env.find('app.css').export
 
     get "/assets/#{export.path}"

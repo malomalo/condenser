@@ -271,8 +271,9 @@ A processor can set `input[:sourcemap]` to a source map's JSON (see
 [Source maps](#source-maps)), as `SassTransformer` and `RolldownProcessor` do
 when the environment's `sourcemap` is on. A processor that changes
 `input[:source]` after that updates `input[:sourcemap]` to match, as
-`TerserMinifier` does, or sets it to `nil`, as `CSSMediaCombinerProcessor`,
-`PurgeCSSProcessor`, `LightningCSSExporter` and the CSS minifiers do; Condenser
+`TerserMinifier`, `LightningCSSExporter` and `LightningCSSMinifier` do, or sets
+it to `nil`, as `CSSMediaCombinerProcessor`, `PurgeCSSProcessor` and
+`SassMinifier` do; Condenser
 exports whatever map the last processor leaves. A missing map is fine, a map
 that doesn't match the output isn't.
 
@@ -399,7 +400,7 @@ environment.register_exporter 'text/css', Condenser::LightningCSSExporter.new(ta
 ```
 
 Other options (`error_recovery`, `scope`) are passed to `LightningCSS.transform`.
-It needs version 1.33.0.2 or later of the `lightningcss` gem. The default
+It needs version 1.33.0.3 or later of the `lightningcss` gem. The default
 `text/css` minifier, `Condenser::LightningCSSMinifier`, also takes `targets`,
 so to lower syntax and minify in one pass register it with the targets instead
 of adding an exporter (see [Minifying Assets](#minifying-assets)).
@@ -627,17 +628,17 @@ A stylesheet compiled from Sass gets Dart Sass's map, with the `@use`d and
 `@import`ed stylesheets as logical paths (`partials/colors.scss`,
 `node_modules/<package>/_index.scss`) and `sourcesContent`. The map is made
 when the stylesheet is processed, so it's cached with it, and exported if
-nothing after that rewrites the CSS. The processors that do rewrite it clear
-it, since their output no longer matches: `CSSMediaCombinerProcessor`,
-`PurgeCSSProcessor`, `TailwindProcessor`, `LightningCSSExporter`,
-`LightningCSSMinifier` and `SassMinifier`. The `lightningcss` gem has no source
-map support, so with the default `text/css` minifier an exported stylesheet has
-no map (and no comment or header) until the gem gets it. For maps in
-development, unregister the minifier there:
+nothing after that rewrites the CSS without updating it.
 
-```ruby
-condenser.unregister_minifier 'text/css'
-```
+`LightningCSSExporter` and `LightningCSSMinifier`, the default `text/css`
+minifier, update it: their map is of their output, chained back through the
+incoming map, so a minified stylesheet maps to its `.scss` sources. A plain
+`.css` stylesheet gets a map of its own. Lightning CSS maps each rule, not each
+declaration, so a declaration in the minified CSS points to its rule's line.
+
+The processors that rewrite the CSS without updating the map clear it, since
+their output no longer matches: `CSSMediaCombinerProcessor`,
+`PurgeCSSProcessor`, `TailwindProcessor` and `SassMinifier`.
 
 ### Importing JSON
 
@@ -749,7 +750,7 @@ environment.register_minifier 'application/javascript', Condenser::TerserMinifie
 
 `Condenser.new`'s default pipeline minifies CSS with
 `Condenser::LightningCSSMinifier`, which needs the `lightningcss` gem (version
-1.33.0.2 or later). The gem is only loaded when CSS is first minified, which
+1.33.0.3 or later). The gem is only loaded when CSS is first minified, which
 raises a `LoadError` if it's missing. To also lower modern syntax and add
 vendor prefixes for your browsers, register it with `targets`, as for
 `LightningCSSExporter`:
