@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'json'
-
 # Transforms CSS with [Lightning CSS](https://lightningcss.dev) through the
 # `lightningcss` gem's native (Rust) bindings, for a set of browser targets:
 # modern syntax (nesting, lab() colors, ...) is lowered and vendor prefixes
@@ -90,70 +88,12 @@ class Condenser::LightningCSSExporter < Condenser::Processor
     end
 
     input[:source] = result.code
-    input[:sourcemap] = result.map && without_unused_sources(result.map)
+    input[:sourcemap] = result.map && Condenser::Sourcemap.without_unused_sources(result.map)
   rescue ::LightningCSS::ParseError => e
     raise syntax_error(e, input[:filename])
   end
 
   private
-
-  BASE64 = (('A'..'Z').to_a + ('a'..'z').to_a + ('0'..'9').to_a + %w(+ /)).freeze
-
-  # The map's JSON without the sources no mapping uses. Chained through an
-  # input map, Lightning CSS keeps its own input (e.g. the CSS Sass output,
-  # under the stylesheet's own name) as a source that nothing maps to.
-  def without_unused_sources(json)
-    map = JSON.parse(json)
-    lines = map['mappings'].split(';', -1).map { |line| line.split(',').map { |segment| vlq_decode(segment) } }
-
-    # Segments give each source index relative to the previous one
-    source = 0
-    used = lines.flatten(1).filter_map { |segment| source += segment[1] if segment.size >= 4 }.uniq.sort
-    return json if used.size == map['sources'].size
-
-    index = used.each_with_index.to_h
-    old_source = new_source = 0
-    lines.flatten(1).each do |segment|
-      next if segment.size < 4
-      old_source += segment[1]
-      segment[1] = index[old_source] - new_source
-      new_source = index[old_source]
-    end
-
-    map['mappings'] = lines.map { |line| line.map { |segment| vlq_encode(segment) }.join(',') }.join(';')
-    %w(sources sourcesContent).each { |key| map[key] = used.map { |i| map[key][i] } if map[key] }
-    JSON.generate(map)
-  end
-
-  def vlq_decode(segment)
-    values = []
-    value = shift = 0
-    segment.each_char do |char|
-      digit = BASE64.index(char)
-      value += (digit & 31) << shift
-      if digit & 32 == 0
-        values << (value & 1 == 1 ? -(value >> 1) : value >> 1)
-        value = shift = 0
-      else
-        shift += 5
-      end
-    end
-    values
-  end
-
-  def vlq_encode(values)
-    values.map do |value|
-      value = value < 0 ? (-value << 1) | 1 : value << 1
-      digits = String.new
-      loop do
-        digit = value & 31
-        value >>= 5
-        digits << BASE64[value > 0 ? digit | 32 : digit]
-        break if value == 0
-      end
-      digits
-    end.join
-  end
 
   # Loads the lightningcss gem, raising a LoadError naming the class if it's
   # missing or too old.
