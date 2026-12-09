@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed / improved
+
+- `TerserMinifier` keeps the original sources' `sourcesContent` in the map it chains through the exporter's. Since terser 5.51.3, an input map's `sourcesContent` is only kept with `includeSources`, which it now sets, so maps had lost it.
+
 ## 2.0.0.rc3
 
 Changes since 2.0.0.rc2.
