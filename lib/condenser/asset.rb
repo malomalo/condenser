@@ -469,16 +469,16 @@ class Condenser
             case role
             when :preprocessor
               @environment.logger.debug { "Pre Processing #{self.filename} with #{processor.name}" }
-              processor.call(@environment, data)
+              call_processor(processor, data)
             when :transformer
               data[:content_type].pop if !transformed
               transformed = true
               @environment.logger.debug { "Transforming #{self.filename} from #{from_mime_type} to #{to_mime_type} with #{processor.name}" }
-              processor.call(@environment, data)
+              call_processor(processor, data)
               data[:content_type] << to_mime_type
             when :postprocessor
               @environment.logger.debug { "Post Processing #{self.filename} with #{processor.name}" }
-              processor.call(@environment, data)
+              call_processor(processor, data)
             end
           end
       
@@ -625,6 +625,22 @@ class Condenser
     end
     private :depends_on_directives, :dependency_name, :resolve_dependency_path
 
+    # Calls the processor with +data+. If there's a map and the processor
+    # changed the source but not the map, the map no longer matches the
+    # source, so it's cleared: a missing map is fine, a wrong one isn't.
+    def call_processor(processor, data)
+      return processor.call(@environment, data) unless data[:sourcemap]
+
+      source = data[:source].dup
+      sourcemap = data[:sourcemap].dup
+      processor.call(@environment, data)
+      if data[:sourcemap] == sourcemap && data[:source] != source
+        @environment.logger.debug { "#{processor.name} changed #{self.filename} without updating its source map, so it's cleared" }
+        data[:sourcemap] = nil
+      end
+    end
+    private :call_processor
+
     def export(&on_build)
       return @export if @export
       @environment.load_processors(@environment.exporters[content_type], @environment.minifier_for(content_type))
@@ -655,13 +671,13 @@ class Condenser
           if @environment.exporters.has_key?(content_type)
             @environment.exporters[content_type].each do |exporter|
               @environment.logger.debug { "Exporting #{self.filename} with #{exporter.name}" }
-              exporter.call(@environment, data)
+              call_processor(exporter, data)
             end
           end
 
           if minifier = @environment.minifier_for(content_type)
             @environment.logger.debug { "Minifying #{self.filename} with #{minifier.name}" }
-            minifier.call(@environment, data)
+            call_processor(minifier, data)
           end
 
           # The map is named after the export's path, whose etag doesn't
