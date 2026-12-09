@@ -143,20 +143,24 @@ class LightningCSSExporterTest < ActiveSupport::TestCase
       exporter = Condenser::LightningCSSExporter.new
       exporter.stubs(:require).with('lightningcss').raises(LoadError)
       error = assert_raises(LoadError) { exporter.setup(@env) }
-      assert_equal "Condenser::LightningCSSExporter requires the lightningcss gem, add `gem 'lightningcss', '>= 1.33.0.2'` to your Gemfile", error.message
+      assert_equal "Condenser::LightningCSSExporter requires the lightningcss gem, add `gem 'lightningcss', '>= 1.33.0.3'` to your Gemfile", error.message
     end
   end
 
   test 'raises when the lightningcss gem is too old' do
-    with_lightningcss_constant(:VERSION, '1.33.0.1') do
+    with_lightningcss_constant(:VERSION, '1.33.0.2') do
       error = assert_raises(LoadError) { Condenser::LightningCSSExporter.new.setup(@env) }
-      assert_equal 'Condenser::LightningCSSExporter requires lightningcss 1.33.0.2 or later, 1.33.0.1 is installed', error.message
+      assert_equal 'Condenser::LightningCSSExporter requires lightningcss 1.33.0.3 or later, 1.33.0.2 is installed', error.message
     end
   end
 
   test 'raises for options condenser sets' do
     assert_raises(ArgumentError) { Condenser::LightningCSSExporter.new(filename: 'x.css') }
     assert_raises(ArgumentError) { Condenser::LightningCSSExporter.new(css_modules: true) }
+    %i(source_map input_source_map project_root).each do |key|
+      error = assert_raises(ArgumentError) { Condenser::LightningCSSExporter.new(key => true) }
+      assert_match "LightningCSSExporter options can't include :#{key}, ", error.message
+    end
   end
 
   test 'raises for an invalid target version' do

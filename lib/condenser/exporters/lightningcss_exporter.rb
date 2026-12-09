@@ -19,13 +19,17 @@
 class Condenser::LightningCSSExporter < Condenser::Processor
 
   # The oldest lightningcss gem that applies targets without minifying,
-  # accepts minor versions and gives errors a location.
-  MINIMUM_VERSION = '1.33.0.2'
+  # accepts minor versions, gives errors a location, raises on unknown
+  # browsers and makes source maps.
+  MINIMUM_VERSION = '1.33.0.3'
 
   # The `LightningCSS.transform` options condenser sets, to why.
   RESERVED_OPTIONS = {
     filename: "condenser sets it to the asset's",
-    css_modules: "the class names an exported stylesheet uses can't be renamed"
+    css_modules: "the class names an exported stylesheet uses can't be renamed",
+    source_map: "condenser sets it from the environment's sourcemap setting",
+    input_source_map: "condenser sets it to the input's map",
+    project_root: "the map's sources are the assets' logical paths"
   }.freeze
 
   # The options the given options are merged into, and the ones merged over
@@ -67,15 +71,24 @@ class Condenser::LightningCSSExporter < Condenser::Processor
   end
 
   # Transforms the input's source, logging warnings with their location and
-  # raising a Condenser::SyntaxError for invalid CSS.
+  # raising a Condenser::SyntaxError for invalid CSS. With the environment's
+  # sourcemap setting on, the map is of the output, chained through the
+  # input's map if it has one; otherwise it's cleared.
   def call(environment, input)
-    result = ::LightningCSS.transform(input[:source], filename: input[:filename], **@transform_options)
+    options = @transform_options
+    if environment.sourcemap
+      options = options.merge(source_map: true)
+      options[:input_source_map] = input[:sourcemap] if input[:sourcemap]
+    end
+
+    result = ::LightningCSS.transform(input[:source], filename: input[:filename], **options)
 
     result.warnings.each do |warning|
       environment.logger.warn(located_message(warning.message, warning.location, input[:filename]))
     end
 
     input[:source] = result.code
+    input[:sourcemap] = result.map && Condenser::Sourcemap.without_unused_sources(result.map)
   rescue ::LightningCSS::ParseError => e
     raise syntax_error(e, input[:filename])
   end

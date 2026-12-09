@@ -52,7 +52,7 @@ class LightningCSSMinifierTest < ActiveSupport::TestCase
   end
 
   test 'raises for options condenser sets' do
-    %i(filename css_modules minify).each do |key|
+    %i(filename css_modules minify source_map input_source_map project_root).each do |key|
       error = assert_raises(ArgumentError) { Condenser::LightningCSSMinifier.new(key => true) }
       assert_match "LightningCSSMinifier options can't include :#{key}, ", error.message
     end
@@ -73,7 +73,7 @@ class LightningCSSMinifierTest < ActiveSupport::TestCase
     LightningCSS.send(:remove_const, :Backend)
 
     error = assert_raises(LoadError) { minifier.setup(@env) }
-    assert_equal "Condenser::LightningCSSMinifier requires the lightningcss gem, add `gem 'lightningcss', '>= 1.33.0.2'` to your Gemfile", error.message
+    assert_equal "Condenser::LightningCSSMinifier requires the lightningcss gem, add `gem 'lightningcss', '>= 1.33.0.3'` to your Gemfile", error.message
   ensure
     LightningCSS.const_set(:Backend, backend)
   end
