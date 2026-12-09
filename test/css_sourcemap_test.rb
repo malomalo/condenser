@@ -138,6 +138,31 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     assert_equal ['app.scss', 5, 12], original_position(export.source, map, 'margin')
   end
 
+  test 'sourcesContent is the stylesheets as written, not with their relative imports rewritten' do
+    file 'pages/shared.scss', "$blue: blue;\n.shared { color: green; }\n"
+    file 'pages/admin/index.scss', <<~SCSS
+      @use '../shared' as s;
+      @import './users';
+      .index { color: s.$blue; }
+    SCSS
+    file 'pages/admin/users.scss', <<~SCSS
+      @use "../shared";
+      .users { color: shared.$blue; }
+    SCSS
+
+    css(sourcemap: :headers)
+    export = @env.find('pages/admin/index.css').export
+    map = JSON.parse(export.sourcemap)
+
+    assert_equal ['pages/shared.scss', 'pages/admin/users.scss', 'pages/admin/index.scss'], map['sources']
+    map['sources'].each_with_index do |source, i|
+      assert_equal File.read(File.join(@path, source)), map['sourcesContent'][i], source
+    end
+    assert_not_includes export.sourcemap, 'condenser-relative:'
+    assert_equal ['pages/admin/users.scss', 1, 0], original_position(export.source, map, '.users')
+    assert_equal ['pages/admin/index.scss', 2, 0], original_position(export.source, map, '.index')
+  end
+
   test 'sources from @import, relative imports and the indented syntax are logical paths' do
     @env.register_mime_type 'text/sass', extensions: %w(.sass)
     @env.register_transformer 'text/sass', 'text/css', Condenser::SassTransformer.new
