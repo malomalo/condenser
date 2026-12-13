@@ -469,16 +469,16 @@ class Condenser
             case role
             when :preprocessor
               @environment.logger.debug { "Pre Processing #{self.filename} with #{processor.name}" }
-              processor.call(@environment, data)
+              call_processor(processor, data)
             when :transformer
               data[:content_type].pop if !transformed
               transformed = true
               @environment.logger.debug { "Transforming #{self.filename} from #{from_mime_type} to #{to_mime_type} with #{processor.name}" }
-              processor.call(@environment, data)
+              call_processor(processor, data)
               data[:content_type] << to_mime_type
             when :postprocessor
               @environment.logger.debug { "Post Processing #{self.filename} with #{processor.name}" }
-              processor.call(@environment, data)
+              call_processor(processor, data)
             end
           end
       
@@ -625,6 +625,22 @@ class Condenser
     end
     private :depends_on_directives, :dependency_name, :resolve_dependency_path
 
+    # Calls the processor with +data+. If there's a map and the processor
+    # changed the source but not the map, the map no longer matches the
+    # source, so it's cleared: a missing map is fine, a wrong one isn't.
+    def call_processor(processor, data)
+      return processor.call(@environment, data) unless data[:sourcemap]
+
+      source = data[:source].dup
+      sourcemap = data[:sourcemap].dup
+      processor.call(@environment, data)
+      if data[:sourcemap] == sourcemap && data[:source] != source
+        @environment.logger.debug { "#{processor.name} changed #{self.filename} without updating its source map, so it's cleared" }
+        data[:sourcemap] = nil
+      end
+    end
+    private :call_processor
+
     def export(&on_build)
       return @export if @export
       @environment.load_processors(@environment.exporters[content_type], @environment.minifier_for(content_type))
@@ -644,7 +660,9 @@ class Condenser
             filename: @filename.dup,
             content_types: @content_types,
 
-            sourcemap: nil,
+            # The map processing made (e.g. SassTransformer's), for the
+            # exporters and minifier to update or clear
+            sourcemap: (@sourcemap if @environment.sourcemap),
             linked_assets: [],
             process_dependencies: [],
             export_dependencies: []
@@ -653,20 +671,21 @@ class Condenser
           if @environment.exporters.has_key?(content_type)
             @environment.exporters[content_type].each do |exporter|
               @environment.logger.debug { "Exporting #{self.filename} with #{exporter.name}" }
-              exporter.call(@environment, data)
+              call_processor(exporter, data)
             end
           end
 
           if minifier = @environment.minifier_for(content_type)
             @environment.logger.debug { "Minifying #{self.filename} with #{minifier.name}" }
-            minifier.call(@environment, data)
+            call_processor(minifier, data)
           end
 
           # The map is named after the export's path, whose etag doesn't
           # depend on the output, so the comment doesn't change the name.
           if data[:sourcemap] && [true, :linked].include?(@environment.sourcemap)
             map_name = File.basename(data[:filename]).sub(/\.(\w+)$/) { |ext| "-#{data[:etag]}#{ext}" }
-            data[:source] = data[:source] + "#{"\n" unless data[:source].end_with?("\n")}//# sourceMappingURL=#{map_name}.map\n"
+            comment = content_type == 'text/css' ? "/*# sourceMappingURL=#{map_name}.map */" : "//# sourceMappingURL=#{map_name}.map"
+            data[:source] = data[:source] + "#{"\n" unless data[:source].end_with?("\n")}#{comment}\n"
           end
         
           data[:digest] = @environment.digestor.digest(data[:source])
@@ -720,6 +739,9 @@ class Condenser
       process
       digestor = @environment.digestor.new
       digestor << @source
+      # The map can change when the source doesn't, e.g. when Sass drops the
+      # comments an edit added, and it's at the export's URL plus ".map"
+      digestor << @sourcemap if @environment.sourcemap && @sourcemap
       all_dependenies(export_dependencies, Set.new, :export_dependencies) do |dep|
         digestor << dep.source
       end

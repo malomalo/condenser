@@ -55,6 +55,23 @@ def install_test_npm_packages
 end
 install_test_npm_packages
 
+# For the JavaScript and CSS source map tests.
+module SourcemapHelpers
+
+  # The [source, line, column] (0-based) that +needle+ in +code+ maps back to.
+  def original_position(code, map, needle)
+    index = code.index(needle)
+    assert index, "#{needle.inspect} isn't in the bundle"
+    line = code[0...index].count("\n")
+    line_start = index == 0 ? 0 : (code.rindex("\n", index - 1)&.+(1) || 0)
+    column = index - line_start
+    segment = Condenser::Sourcemap.decode_mappings(map['mappings'])[line].select { |s| s[0] <= column }.last
+    assert segment && segment.size >= 4, "#{needle.inspect} isn't mapped"
+    [map['sources'][segment[1]], segment[2], segment[3]]
+  end
+
+end
+
 class ActiveSupport::TestCase
 
   def setup

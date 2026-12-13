@@ -39,6 +39,7 @@ class Condenser::Sass::Importer
     @source_files = {}
     @sources = {}
     @npm_files = {}
+    @original_sources = {}
 
     root = @environment.path.find { |p| @input[:source_file].start_with?(File.join(p, '')) }
     @name = root ? @input[:source_file].delete_prefix(File.join(root, '')) : @input[:filename]
@@ -52,7 +53,14 @@ class Condenser::Sass::Importer
   # The source of the stylesheet being compiled, with its relative imports
   # rewritten.
   def source(syntax)
-    rewrite_relative_imports(@input[:source], @name, syntax)
+    rewritten(@url, @input[:source], @name, syntax)
+  end
+
+  # A stylesheet's source as it was before its relative imports were
+  # rewritten, by canonical URL, or nil if they weren't. A source map's
+  # `sourcesContent` shows it instead of condenser's internal URLs.
+  def original_source(url)
+    @original_sources[url]
   end
 
   def canonicalize(url, context)
@@ -92,19 +100,29 @@ class Condenser::Sass::Importer
     end
   end
 
+  # The `source_map_url` names the stylesheet in a source map's `sources`;
+  # without it Dart Sass inlines the contents as a `data:` URL.
   def load(canonical_url)
     if source = @sources[canonical_url]
-      { contents: source, syntax: :scss }
+      { contents: source, syntax: :scss, source_map_url: canonical_url }
     elsif (file = @npm_files[canonical_url])
-      { contents: File.read(file), syntax: FILE_SYNTAXES.fetch(File.extname(file)) }
+      { contents: File.read(file), syntax: FILE_SYNTAXES.fetch(File.extname(file)), source_map_url: canonical_url }
     else
       asset = @assets[canonical_url]
       syntax = SYNTAXES.fetch(asset.content_type, :scss)
-      { contents: rewrite_relative_imports(asset.source, asset.filename, syntax), syntax: syntax }
+      { contents: rewritten(canonical_url, asset.source, asset.filename, syntax), syntax: syntax, source_map_url: canonical_url }
     end
   end
 
   private
+
+  # The source with its relative imports rewritten, remembering the original
+  # under +url+ if they were.
+  def rewritten(url, source, name, syntax)
+    rewritten = rewrite_relative_imports(source, name, syntax)
+    @original_sources[url] = source if rewritten != source
+    rewritten
+  end
 
   # Rewrites relative URLs to `condenser-relative:/<importing file>!/<resolved
   # name>`. The resolved name comes last since `@use` takes its namespace from
