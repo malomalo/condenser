@@ -6,6 +6,7 @@
 
 - CSS source maps. With `Condenser.new(sourcemap: true | :linked | :headers)`, `SassTransformer` compiles with Dart Sass's source map, whose `sources` are the stylesheets' logical paths (`app.scss`, `partials/colors.scss`, `node_modules/<package>/_index.scss`, through the importer's `source_map_url`) with `sourcesContent`, the stylesheets as written (not with the relative imports the importer rewrites to `condenser-relative:` URLs). The map is made when the stylesheet is processed, so it's cached with it, and `Asset#export` starts from it; `true` and `:linked` end the CSS with a `/*# sourceMappingURL= */` comment, and `Condenser::Server` serves `<name>-<etag>.css.map` and sends the `SourceMap` header for `true` and `:headers`, as for JavaScript. Precompiling writes the `.css.map` and lists it as `sourcemap` in the manifest. `sass_config` can't set `source_map` or `source_map_include_sources`.
 - `LightningCSSExporter` and `LightningCSSMinifier` (the default `text/css` minifier) make a map of their output when the `sourcemap` setting is on, chained through the incoming map, so minified CSS maps back to its `.scss` sources and a plain `.css` stylesheet gets a map of its own. Sources nothing maps to, such as the CSS Sass output, which Lightning CSS keeps, are dropped. They can't be given `source_map`, `input_source_map` or `project_root`.
+- If a processor (preprocessor, transformer, postprocessor, exporter or minifier) changes `input[:source]` but leaves `input[:sourcemap]` as it was, Condenser clears the map after it, since it no longer matches the source. A processor written before source maps that rewrites CSS, like the README's banner example, no longer ships a wrong map. The cleared map is logged at debug.
 - Processors that rewrite CSS without updating `input[:sourcemap]` clear it, since their output no longer matches it: `CSSMediaCombinerProcessor`, `PurgeCSSProcessor`, `TailwindProcessor`, `SassMinifier` and `RollupProcessor`.
 
 ### Breaking changes / upgrade notes
@@ -15,6 +16,7 @@
 ### Fixed / improved
 
 - The `sourcemap` setting is part of every asset's cache key, so a stylesheet processed without a map is reprocessed with one when the setting changes (cache keys change once on upgrade), and of the etag of an asset without exporters or a minifier when it's on, since the `sourceMappingURL` comment changes the output. With `sourcemap: false` (the default) etags are unchanged.
+- With the `sourcemap` setting on, an asset's etag includes its processed map, so an edit that only moves rules (e.g. comments Sass drops) gives the map a new URL. Before, the etag stayed the same: precompiling kept the old `.map` file, and the server sent the old map as immutable.
 - `TerserMinifier` keeps the original sources' `sourcesContent` in the map it chains through the exporter's. Since terser 5.51.3, an input map's `sourcesContent` is only kept with `includeSources`, which it now sets, so maps had lost it.
 
 ## 2.0.0.rc3

@@ -15,6 +15,28 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     end
   end
 
+  # Adds a line to the CSS without updating the map, so Condenser clears it.
+  class BannerProcessor < Condenser::Processor
+    def call(environment, input)
+      input[:source] = "/* banner */\n" + input[:source]
+    end
+  end
+
+  # Adds a line in place, to the same String.
+  class InPlaceBannerProcessor < Condenser::Processor
+    def call(environment, input)
+      input[:source].prepend("/* banner */\n")
+    end
+  end
+
+  # Replaces the source with an unfrozen copy, leaving the CSS and the map as
+  # they are.
+  class ThawingExporter < Condenser::Processor
+    def call(environment, input)
+      input[:source] = input[:source].dup
+    end
+  end
+
   # Leaves the CSS and its map as they are.
   class NoopMinifier < Condenser::Processor
     def call(environment, input)
@@ -221,6 +243,39 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     assert_equal without.source, with.source
   end
 
+  test 'an edit that only moves the rules changes the etag, so the map gets a new URL' do
+    before = environment(sourcemap: :headers).find('app.css').export
+    # Sass drops `//` comments, so adding some moves the rules without
+    # changing the CSS
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
+    after = environment(sourcemap: :headers).find('app.css').export
+
+    assert_equal before.source, after.source
+    assert_not_equal before.sourcemap, after.sourcemap
+    assert_not_equal before.etag, after.etag
+    assert_not_equal before.sourcemap_path, after.sourcemap_path
+    assert_equal ['app.scss', 5, 0], original_position(after.source, JSON.parse(after.sourcemap), 'body{')
+  end
+
+  test 'precompiling after an edit that only moves the rules writes the new map' do
+    Condenser::Manifest.new(environment(sourcemap: :headers), dir: @dir).compile('app.css')
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
+    env = environment(sourcemap: :headers)
+    Condenser::Manifest.new(env, dir: @dir).compile('app.css')
+    export = env.find('app.css').export
+
+    assert_equal export.sourcemap, File.read(File.join(@dir, export.sourcemap_path))
+  end
+
+  test 'without a map, an edit that only moves the rules keeps the etag' do
+    before = environment(sourcemap: false).find('app.css').export
+    file 'app.scss', "// Two more lines,\n// so the rules move down.\n" + File.read(File.join(@path, 'app.scss'))
+    after = environment(sourcemap: false).find('app.css').export
+
+    assert_equal before.source, after.source
+    assert_equal before.etag, after.etag
+  end
+
   test 'the etag and output change between values without an exporter or minifier' do
     exports = [false, true, :linked, :headers].to_h do |value|
       env = environment(sourcemap: value)
@@ -317,6 +372,49 @@ class CSSSourcemapTest < ActiveSupport::TestCase
 
     assert_equal ['partials/colors.scss', 'app.scss'], JSON.parse(export.sourcemap)['sources']
     assert export.source.end_with?("\n/*# sourceMappingURL=#{File.basename(export.path)}.map */\n")
+  end
+
+  test 'a postprocessor that changes the CSS but not the map has its map cleared' do
+    css(sourcemap: true)
+    @env.register_postprocessor('text/css', BannerProcessor.new)
+    asset = @env.find('app.css')
+
+    assert asset.source.start_with?("/* banner */\n")
+    assert_nil asset.sourcemap
+    assert_nil asset.export.sourcemap
+    assert_not_includes asset.export.source, 'sourceMappingURL'
+  end
+
+  test 'a processor that changes the CSS in place but not the map has its map cleared' do
+    css(sourcemap: true)
+    # The exporter's copy is the same CSS, so the map is kept, and the
+    # minifier changes that copy in place
+    @env.register_exporter('text/css', ThawingExporter.new)
+    @env.register_minifier('text/css', InPlaceBannerProcessor.new)
+    export = @env.find('app.css').export
+
+    assert export.source.start_with?("/* banner */\n")
+    assert_nil export.sourcemap
+  end
+
+  test 'a processor that keeps the CSS keeps the map, even as a new String' do
+    css(sourcemap: true)
+    @env.register_exporter('text/css', ThawingExporter.new)
+    export = @env.find('app.css').export
+
+    assert_equal ['partials/colors.scss', 'app.scss'], JSON.parse(export.sourcemap)['sources']
+  end
+
+  test 'an exporter or minifier that changes the CSS but not the map has its map cleared' do
+    [:register_exporter, :register_minifier].each do |register|
+      css(sourcemap: true)
+      @env.public_send(register, 'text/css', BannerProcessor.new)
+      export = @env.find('app.css').export
+
+      assert export.source.start_with?("/* banner */\n"), register
+      assert_nil export.sourcemap, register
+      assert_not_includes export.source, 'sourceMappingURL', register
+    end
   end
 
   test 'CSSMediaCombinerProcessor clears the map' do

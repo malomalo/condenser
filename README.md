@@ -253,6 +253,9 @@ class BannerProcessor < Condenser::Processor
 
   def call(environment, input)
     input[:source] = "/* #{@banner} */\n#{input[:source]}"
+    # The banner moves every line down, so a map of the source no longer
+    # matches it (see below)
+    input[:sourcemap] = nil
   end
 end
 
@@ -273,9 +276,10 @@ when the environment's `sourcemap` is on. A processor that changes
 `input[:source]` after that updates `input[:sourcemap]` to match, as
 `TerserMinifier`, `LightningCSSExporter` and `LightningCSSMinifier` do, or sets
 it to `nil`, as `CSSMediaCombinerProcessor`, `PurgeCSSProcessor` and
-`SassMinifier` do; Condenser
-exports whatever map the last processor leaves. A missing map is fine, a map
-that doesn't match the output isn't.
+`SassMinifier` do. A missing map is fine, a map that doesn't match the output
+isn't, so if a processor changes the source but leaves the map as it was,
+Condenser clears the map after it (and logs that at debug). Condenser exports
+whatever map the last processor leaves.
 
 ### Depending on files that aren't assets
 
