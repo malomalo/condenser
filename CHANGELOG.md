@@ -16,6 +16,7 @@
 ### Fixed / improved
 
 - The `sourcemap` setting is part of every asset's cache key, so a stylesheet processed without a map is reprocessed with one when the setting changes (cache keys change once on upgrade), and of the etag of an asset without exporters or a minifier when it's on, since the `sourceMappingURL` comment changes the output. With `sourcemap: false` (the default) etags are unchanged.
+- With the `sourcemap` setting on, an asset's etag includes its processed map, so an edit that only moves rules (e.g. comments Sass drops) gives the map a new URL. Before, the etag stayed the same: precompiling kept the old `.map` file, and the server sent the old map as immutable.
 - `TerserMinifier` keeps the original sources' `sourcesContent` in the map it chains through the exporter's. Since terser 5.51.3, an input map's `sourcesContent` is only kept with `includeSources`, which it now sets, so maps had lost it.
 
 ## 2.0.0.rc3
