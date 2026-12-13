@@ -94,7 +94,7 @@ class Condenser::SassTransformer < Condenser::Processor
     }.merge(@sass_config))
 
     input[:source] = result.css
-    input[:sourcemap] = sourcemap(result.source_map) if environment.sourcemap
+    input[:sourcemap] = sourcemap(result.source_map, importer) if environment.sourcemap
     input[:linked_assets].merge(context.links)
     input[:process_dependencies].merge(context.dependencies)
     input[:file_dependencies].merge(context.file_dependencies)
@@ -107,9 +107,17 @@ class Condenser::SassTransformer < Condenser::Processor
 
   # The map's JSON with its `sources`, which Dart Sass gives as the
   # importer's `condenser:` URLs, as logical paths (`app.scss`,
-  # `node_modules/<package>/_index.scss`), like the error messages'.
-  def sourcemap(source_map)
+  # `node_modules/<package>/_index.scss`), like the error messages', and its
+  # `sourcesContent` as the stylesheets were written, not with the relative
+  # imports the importer rewrote to `condenser-relative:` URLs.
+  def sourcemap(source_map, importer)
     map = JSON.parse(source_map)
+    if map['sourcesContent']
+      map['sources'].each_with_index do |url, i|
+        original = importer.original_source(url)
+        map['sourcesContent'][i] = original if original
+      end
+    end
     map['sources'].map! { |url| Condenser::Sass.display_urls(url) }
     JSON.generate(map)
   end
