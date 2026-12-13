@@ -344,6 +344,59 @@ class SourcemapTest < ActiveSupport::TestCase
     assert_equal export.sourcemap, last_response.body
   end
 
+  test 'a .js.map or .css.map file is a source map' do
+    file 'vendor.js.map', '{"version":3,"sources":["vendor.js"],"mappings":""}'
+    file 'theme.css.map', '{"version":3,"sources":["theme.css"],"mappings":""}'
+
+    assert_equal [nil, 'vendor', ['.js.map'], ['application/sourcemap']], @env.decompose_path('vendor.js.map')
+    assert_equal ['application/sourcemap'], @env.find('vendor.js.map').content_types
+    assert_equal ['application/sourcemap'], @env.find('theme.css.map').content_types
+    assert_equal ['application/sourcemap'], @env.find('vendor').content_types
+    assert_nil @env.find('vendor.js')
+  end
+
+  test 'the server serves a .js.map or .css.map file' do
+    rolldown
+    file 'vendor.js.map', '{"version":3,"sources":["vendor.js"],"mappings":""}'
+    file 'theme.css.map', '{"version":3,"sources":["theme.css"],"mappings":""}'
+
+    %w[vendor.js.map theme.css.map].each do |name|
+      export = @env.find_export(name)
+
+      get "/assets/#{name}"
+      assert_equal 200, last_response.status
+      assert_equal export.source, last_response.body
+
+      get "/assets/#{export.path}"
+      assert_equal 200, last_response.status
+      assert_equal export.source, last_response.body
+    end
+  end
+
+  test 'the server serves a main.js.map file and the map of main.js by their etags' do
+    rolldown(sourcemap: true)
+    file 'main.js.map', '{"version":3,"sources":["other.js"],"mappings":""}'
+    export = @env.find('main.js').export
+    map_file = @env.find_export('main.js.map')
+    assert_not_equal export.etag, map_file.etag
+
+    get "/assets/#{export.path}.map"
+    assert_equal 200, last_response.status
+    assert_equal export.sourcemap, last_response.body
+
+    get "/assets/#{map_file.path}"
+    assert_equal 200, last_response.status
+    assert_equal map_file.source, last_response.body
+
+    # Without a fingerprint the file is served
+    get "/assets/main.js.map"
+    assert_equal 200, last_response.status
+    assert_equal map_file.source, last_response.body
+
+    get "/assets/main-#{'0' * 64}.js.map"
+    assert_equal 404, last_response.status
+  end
+
   test 'the server 404s a map that is not exported' do
     rolldown
     export = @env.find('main.js').export

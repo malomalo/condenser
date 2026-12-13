@@ -59,11 +59,6 @@ class Condenser
         path = path.sub("-#{fingerprint}", '')
       end
 
-      # A JavaScript or CSS export's source map is at its URL plus ".map".
-      if sourcemap = path.end_with?('.js.map', '.css.map')
-        path = path.delete_suffix('.map')
-      end
-
       # URLs containing a `".."` are rejected for security reasons.
       if forbidden_request?(path)
         return forbidden_response(env)
@@ -81,7 +76,14 @@ class Condenser
 
       # Look up the asset.
       asset = @condenser.find_export(path, npm: true)
-      asset = asset&.sourcemap_export if sourcemap
+
+      # A JavaScript or CSS export's source map is at its URL plus ".map".
+      # A "vendor.js.map" asset is served first, unless its etag isn't the
+      # fingerprint, which is then the etag of "vendor.js" and its map.
+      if path.end_with?('.js.map', '.css.map') && (asset.nil? || (fingerprint && asset.etag != fingerprint))
+        asset = @condenser.find_export(path.delete_suffix('.map'), npm: true)&.sourcemap_export || asset
+      end
+
       if asset.nil?
         status = :not_found
       elsif fingerprint && asset.etag != fingerprint

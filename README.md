@@ -610,7 +610,11 @@ in CSS) doesn't change it. Precompiling writes the map next to the asset with
 the writers registered for `application/json` (with the default writers, also
 `.map.gz` and `.map.br`), and lists it as the asset's `sourcemap` in the
 manifest (`null` for an asset without one).
-`Condenser::Server` serves it for every value but `false`.
+`Condenser::Server` serves it for every value but `false`. A `.js.map` or
+`.css.map` file in the load path is an `application/sourcemap` asset of its
+own. When one has the same name as a map Condenser makes (`application.js.map`
+next to `application.js`), the server tells them apart by the fingerprint, and
+serves the file at the unfingerprinted URL.
 
 Precompiled bundles are usually served by nginx or a CDN, not
 `Condenser::Server`, so nothing sends the `SourceMap` header for them. With
