@@ -43,6 +43,13 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     end
   end
 
+  # Makes a map whether or not it's given one, against the contract.
+  class MappingMinifier < Condenser::Processor
+    def call(environment, input)
+      input[:sourcemap] = JSON.generate(version: 3, sources: [input[:filename]], mappings: '')
+    end
+  end
+
   def setup
     super
     @dir = Dir.mktmpdir
@@ -430,6 +437,110 @@ class CSSSourcemapTest < ActiveSupport::TestCase
     assert_equal ".b {\n  color: blue;\n}@media (min-width: 100px) {\n  .a {\n    color: red;\n  }\n\n  .c {\n    color: green;\n  }\n}", asset.source.strip
     assert_nil asset.sourcemap
     assert_nil asset.export.sourcemap
+  end
+
+  test 'LightningCSSMinifier makes no map after a postprocessor clears it' do
+    css(sourcemap: true, minifier: true)
+    @env.register_postprocessor('text/css', Condenser::CSSMediaCombinerProcessor.new)
+    asset = @env.find('app.css')
+
+    assert_nil asset.sourcemap
+    # Not a map of the combined CSS, as "app.css", which isn't a file
+    assert_nil asset.export.sourcemap
+    assert_not_includes asset.export.source, 'sourceMappingURL'
+    assert asset.export.source.start_with?('.from-partial{padding:1px}')
+  end
+
+  test 'LightningCSSMinifier makes no map after an exporter clears it' do
+    css(sourcemap: true, minifier: true)
+    @env.register_exporter('text/css', BannerProcessor.new)
+    export = @env.find('app.css').export
+
+    assert_nil export.sourcemap
+    assert_not_includes export.source, 'sourceMappingURL'
+  end
+
+  test 'a map cleared in processing stays cleared when the processed stylesheet is cached' do
+    @cache_dir = Dir.mktmpdir
+    env = environment(sourcemap: true, cache: Condenser::Cache::FileStore.new(@cache_dir))
+    env.register_postprocessor('text/css', Condenser::CSSMediaCombinerProcessor.new)
+    env.unregister_minifier('text/css')
+    assert_nil env.find('app.css').export.sourcemap
+
+    # The processed stylesheet comes from the cache, and the export, with
+    # the default minifier now, doesn't
+    env = environment(sourcemap: true, cache: Condenser::Cache::FileStore.new(@cache_dir))
+    env.register_postprocessor('text/css', Condenser::CSSMediaCombinerProcessor.new)
+    Condenser::CSSMediaCombinerProcessor.any_instance.expects(:call).never
+    export = env.find('app.css').export
+    assert export.source.start_with?('.from-partial{padding:1px}')
+    assert_nil export.sourcemap
+  end
+
+  test 'LightningCSSMinifier makes no map of a plain stylesheet a postprocessor rewrote' do
+    log = StringIO.new
+    @env = Condenser.new(@path, logger: Logger.new(log), npm_path: @npm_dir, base: @path, listen: false, sourcemap: true)
+    @env.register_postprocessor('text/css', Condenser::CSSMediaCombinerProcessor.new)
+    file 'plain.css', ".a { color: red; }\n"
+    export = @env.find('plain.css').export
+
+    # The minifier's input isn't the file as written any more
+    assert_nil export.sourcemap
+    assert_equal '.a{color:red}', export.source.strip
+    # There was no map to lose, only the chance to start one
+    assert_no_match(/WARN/, log.string)
+  end
+
+  test 'clearing a map logs a warning naming the processor' do
+    log = StringIO.new
+    @env = Condenser.new(@path, logger: Logger.new(log), npm_path: @npm_dir, base: @path, listen: false, sourcemap: true)
+    @env.unregister_minifier('text/css')
+    @env.register_postprocessor('text/css', BannerProcessor.new)
+    @env.find('app.css').process
+
+    assert_match(/WARN .*BannerProcessor changed app\.css without updating its source map, so it has none/, log.string)
+
+    log.truncate(0)
+    @env = Condenser.new(@path, logger: Logger.new(log), npm_path: @npm_dir, base: @path, listen: false, sourcemap: true)
+    @env.unregister_minifier('text/css')
+    @env.register_postprocessor('text/css', Condenser::CSSMediaCombinerProcessor.new)
+    @env.find('app.css').process
+
+    assert_match(/WARN .*CSSMediaCombinerProcessor cleared the source map of app\.css, so it has none/, log.string)
+  end
+
+  test 'a stylesheet a template rewrote has no map' do
+    log = StringIO.new
+    @env = Condenser.new(@path, logger: Logger.new(log), npm_path: @npm_dir, base: @path, listen: false, sourcemap: true)
+    file 'templated.scss.erb', ".a { color: <%= 'red' %>; }\n"
+    asset = @env.find('templated.css')
+
+    assert_equal '.a{color:red}', asset.export.source.strip
+    # Not a map of the ERB output as if it were the .scss
+    assert_nil asset.sourcemap
+    assert_nil asset.export.sourcemap
+    # Nothing had a map to lose, so it isn't a warning
+    assert_no_match(/WARN/, log.string)
+  end
+
+  test 'a processor cannot start a map once it is cleared' do
+    css(sourcemap: true)
+    @env.register_postprocessor('text/css', BannerProcessor.new)
+    @env.register_minifier('text/css', MappingMinifier.new)
+    export = @env.find('app.css').export
+
+    assert_nil export.sourcemap
+    assert_not_includes export.source, 'sourceMappingURL'
+  end
+
+  test 'a stylesheet without a map exports none and Asset#sourcemap is nil, not true' do
+    css(sourcemap: true)
+    file 'plain.css', ".a { color: red; }\n"
+    asset = @env.find('plain.css')
+
+    assert_nil asset.sourcemap
+    assert_nil asset.export.sourcemap
+    assert_equal ".a { color: red; }\n", asset.export.source
   end
 
   test 'PurgeCSSProcessor clears the map' do

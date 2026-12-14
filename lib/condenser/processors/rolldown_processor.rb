@@ -137,18 +137,23 @@ class Condenser::RolldownProcessor < Condenser::Processor
         keepNames: @keep_names,
         moduleTypes: @module_types.to_h { |ext, type| [".#{ext}", type] }
       }
-      if environment.sourcemap
+      # Rolldown can start a map but not take the entry's, so a map is made
+      # only from the entry as written (input[:sourcemap] is true), and an
+      # incoming one is cleared
+      sourcemap = input[:sourcemap] == true
+      if sourcemap
         config[:sourcemap] = true
         config[:sourceRoots] = [config[:cwd], *environment.path, npm_path].compact.uniq
       end
 
       result = exec_runtime(config)
-      if environment.sourcemap
+      if sourcemap
         # Asset#export adds the sourceMappingURL comment.
         input[:source] = result['code']
         input[:sourcemap] = result['map']
       else
         input[:source] = result
+        input[:sourcemap] = false
       end
       input[:type] = 'module'
       input

@@ -431,7 +431,10 @@ class Condenser
             filename: @filename.dup,
             content_type: mime_types,
 
-            sourcemap: nil,
+            # true when the sourcemap setting is on: the source is the file
+            # as written, so a processor that makes maps can start one (see
+            # #call_processor)
+            sourcemap: !!@environment.sourcemap,
             linked_assets: Set.new,
             process_dependencies: Set.new,
             export_dependencies: Set.new,
@@ -446,7 +449,7 @@ class Condenser
           steps.each do |role, _, templator|
             next if role != :template
             data[:content_type].pop
-            templator.call(@environment, data)
+            call_processor(templator, data)
             data[:filename] = data[:filename].gsub(/\.#{extensions.last}$/, '')
           end
 
@@ -625,21 +628,54 @@ class Condenser
     end
     private :depends_on_directives, :dependency_name, :resolve_dependency_path
 
-    # Calls the processor with +data+. If there's a map and the processor
-    # changed the source but not the map, the map no longer matches the
-    # source, so it's cleared: a missing map is fine, a wrong one isn't.
+    # Calls the processor with +data+. data[:sourcemap] is:
+    #
+    # true::          the sourcemap setting is on and the source is still the
+    #                 file as written, so a processor that makes maps (Sass,
+    #                 Rolldown, Lightning CSS, Terser) starts one;
+    # a String::      a map, which a processor updates, or clears if it
+    #                 can't take one;
+    # false or nil::  no map: the setting is off or a map was cleared, and
+    #                 a processor can't start one.
+    #
+    # If the processor changed the source but not the map, the map no longer
+    # matches the source, so it's cleared: a missing map is fine, a wrong one
+    # isn't. Once cleared it stays cleared, since a map made later would be of
+    # the source partway through the pipeline, which isn't a file anyone
+    # wrote. Only a String is exported.
     def call_processor(processor, data)
-      return processor.call(@environment, data) unless data[:sourcemap]
+      unless data[:sourcemap]
+        processor.call(@environment, data)
+        if data[:sourcemap]
+          @environment.logger.debug { "#{processor.name} made a source map of #{self.filename}, which has none to start from, so it's dropped" }
+        end
+        data[:sourcemap] = false
+        return
+      end
 
       source = data[:source].dup
       sourcemap = data[:sourcemap].dup
       processor.call(@environment, data)
       if data[:sourcemap] == sourcemap && data[:source] != source
-        @environment.logger.debug { "#{processor.name} changed #{self.filename} without updating its source map, so it's cleared" }
-        data[:sourcemap] = nil
+        sourcemap_cleared(sourcemap, "#{processor.name} changed #{self.filename} without updating its source map")
+        data[:sourcemap] = false
+      elsif !data[:sourcemap]
+        sourcemap_cleared(sourcemap, "#{processor.name} cleared the source map of #{self.filename}")
+        data[:sourcemap] = false
       end
     end
     private :call_processor
+
+    # Losing a map is worth a warning; losing the chance to start one (a
+    # template, or a transformer that makes no map) is expected.
+    def sourcemap_cleared(sourcemap, message)
+      if sourcemap.is_a?(String)
+        @environment.logger.warn { "#{message}, so it has none" }
+      else
+        @environment.logger.debug { "#{message}, so it can't have one" }
+      end
+    end
+    private :sourcemap_cleared
 
     def export(&on_build)
       return @export if @export
@@ -661,8 +697,10 @@ class Condenser
             content_types: @content_types,
 
             # The map processing made (e.g. SassTransformer's), for the
-            # exporters and minifier to update or clear
-            sourcemap: (@sourcemap if @environment.sourcemap),
+            # exporters and minifier to update or clear, or true or false
+            # (see #call_processor). The process cache key includes the
+            # sourcemap setting, so it's false when the setting is off.
+            sourcemap: @sourcemap,
             linked_assets: [],
             process_dependencies: [],
             export_dependencies: []
@@ -679,6 +717,9 @@ class Condenser
             @environment.logger.debug { "Minifying #{self.filename} with #{minifier.name}" }
             call_processor(minifier, data)
           end
+
+          # Only a String is a map; true means nothing made one
+          data[:sourcemap] = nil unless data[:sourcemap].is_a?(String)
 
           # The map is named after the export's path, whose etag doesn't
           # depend on the output, so the comment doesn't change the name.
@@ -707,9 +748,10 @@ class Condenser
       @source
     end
     
+    # The map processing made, or nil
     def sourcemap
       process
-      @sourcemap
+      @sourcemap if @sourcemap.is_a?(String)
     end
     
     def length
@@ -741,7 +783,7 @@ class Condenser
       digestor << @source
       # The map can change when the source doesn't, e.g. when Sass drops the
       # comments an edit added, and it's at the export's URL plus ".map"
-      digestor << @sourcemap if @environment.sourcemap && @sourcemap
+      digestor << @sourcemap if @sourcemap.is_a?(String)
       all_dependenies(export_dependencies, Set.new, :export_dependencies) do |dep|
         digestor << dep.source
       end

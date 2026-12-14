@@ -71,14 +71,15 @@ class Condenser::LightningCSSExporter < Condenser::Processor
   end
 
   # Transforms the input's source, logging warnings with their location and
-  # raising a Condenser::SyntaxError for invalid CSS. With the environment's
-  # sourcemap setting on, the map is of the output, chained through the
-  # input's map if it has one; otherwise it's cleared.
+  # raising a Condenser::SyntaxError for invalid CSS. If the input has a map
+  # (a String) the output's map is chained through it, and if it's true (the
+  # stylesheet as written) the output is mapped to the input; otherwise
+  # there's no map.
   def call(environment, input)
     options = @transform_options
-    if environment.sourcemap
+    if input[:sourcemap]
       options = options.merge(source_map: true)
-      options[:input_source_map] = input[:sourcemap] if input[:sourcemap]
+      options[:input_source_map] = input[:sourcemap] if input[:sourcemap].is_a?(String)
     end
 
     result = ::LightningCSS.transform(input[:source], filename: input[:filename], **options)

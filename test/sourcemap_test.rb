@@ -249,6 +249,40 @@ class SourcemapTest < ActiveSupport::TestCase
     assert_equal ['lib/math.js', 5, 2], original_position(export.source, map, 'return')
   end
 
+  test 'TerserMinifier maps an unbundled script to itself' do
+    @env = environment(sourcemap: true)
+    @env.unregister_exporter('application/javascript')
+    @env.register_minifier('application/javascript', Condenser::TerserMinifier.new(@npm_dir))
+    file 'plain.js', "function square ( x ) {\n  return x * x;\n}\nconsole.log( square( 5 ) );\n"
+    export = @env.find('plain.js').export
+    map = JSON.parse(export.sourcemap)
+
+    assert_equal ['plain.js'], map['sources']
+    assert_equal [File.read(File.join(@path, 'plain.js'))], map['sourcesContent']
+    assert_equal ['plain.js', 1, 2], original_position(export.source, map, 'return')
+  end
+
+  test 'RolldownProcessor makes no map of an entry a transformer rewrote without one' do
+    rolldown(sourcemap: true)
+    file 'icon.svg', %(<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>\n)
+    export = @env.find('icon.js').export
+
+    assert_includes export.source, 'circle'
+    assert_nil @env.find('icon.js').sourcemap
+    assert_nil export.sourcemap
+    assert_not_includes export.source, 'sourceMappingURL'
+  end
+
+  test 'an asset nothing maps has no map with the sourcemap setting on' do
+    rolldown(sourcemap: true)
+    file 'page.html', "<p>hi</p>\n"
+    asset = @env.find('page.html')
+
+    assert_nil asset.sourcemap
+    assert_nil asset.export.sourcemap
+    assert_equal "<p>hi</p>\n", asset.export.source
+  end
+
   test 'TerserMinifier without sourcemap exports no map' do
     rolldown
     @env.register_minifier('application/javascript', Condenser::TerserMinifier.new(@npm_dir))
