@@ -153,7 +153,9 @@ Condenser.configure do
   register_mime_type 'application/font-woff2',        extension: '.woff2'
   
   # Sourmaps
-  register_mime_type 'application/sourcemap', extension: '.map', charset: :unicode
+  # ".js.map" and ".css.map" are whole extensions, so "vendor.js.map" is a
+  # source map rather than JavaScript with a ".map" extension
+  register_mime_type 'application/sourcemap', extensions: %w(.map .js.map .css.map), charset: :unicode
   
   # Web Manifest
   register_mime_type 'application/manifest+json', extension: '.webmanifest', charset: :unicode
