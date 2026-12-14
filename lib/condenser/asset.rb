@@ -43,7 +43,7 @@ class Condenser
     end
     
     def path
-      filename.sub(/\.(\w+)$/) { |ext| "-#{etag}#{ext}" }
+      @environment.path_with_etag(filename, etag)
     end
     
     def content_type
@@ -683,7 +683,7 @@ class Condenser
           # The map is named after the export's path, whose etag doesn't
           # depend on the output, so the comment doesn't change the name.
           if data[:sourcemap] && [true, :linked].include?(@environment.sourcemap)
-            map_name = File.basename(data[:filename]).sub(/\.(\w+)$/) { |ext| "-#{data[:etag]}#{ext}" }
+            map_name = File.basename(@environment.path_with_etag(data[:filename], data[:etag]))
             comment = content_type == 'text/css' ? "/*# sourceMappingURL=#{map_name}.map */" : "//# sourceMappingURL=#{map_name}.map"
             data[:source] = data[:source] + "#{"\n" unless data[:source].end_with?("\n")}#{comment}\n"
           end
