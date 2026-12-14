@@ -270,16 +270,27 @@ processor class, raises an `ArgumentError`. An instance can be registered in
 several environments and called from several threads at once, so keep
 per-call state out of instance variables.
 
-A processor can set `input[:sourcemap]` to a source map's JSON (see
-[Source maps](#source-maps)), as `SassTransformer` and `RolldownProcessor` do
-when the environment's `sourcemap` is on. A processor that changes
-`input[:source]` after that updates `input[:sourcemap]` to match, as
-`TerserMinifier`, `LightningCSSExporter` and `LightningCSSMinifier` do, or sets
-it to `nil`, as `CSSMediaCombinerProcessor`, `PurgeCSSProcessor` and
-`SassMinifier` do. A missing map is fine, a map that doesn't match the output
-isn't, so if a processor changes the source but leaves the map as it was,
-Condenser clears the map after it (and logs that at debug). Condenser exports
-whatever map the last processor leaves.
+`input[:sourcemap]` (see [Source maps](#source-maps)) is one of:
+
+- `true`: the environment's `sourcemap` is on and the source is still the file
+  as written. A processor that makes maps starts one, as `SassTransformer`,
+  `RolldownProcessor`, `LightningCSSExporter`, `LightningCSSMinifier` and
+  `TerserMinifier` do.
+- a String, a source map's JSON: a processor that changes `input[:source]`
+  updates it to match, as `TerserMinifier`, `LightningCSSExporter` and
+  `LightningCSSMinifier` do by chaining through it, or sets it to `nil`, as
+  `CSSMediaCombinerProcessor`, `PurgeCSSProcessor` and `SassMinifier` do.
+  `SassTransformer` and `RolldownProcessor` can't take one, so they clear it.
+- `false` or `nil`: there's no map, because the setting is off or a map was
+  cleared, and a processor doesn't start one.
+
+A missing map is fine, a map that doesn't match the output isn't, so if a
+processor changes the source but leaves `input[:sourcemap]` as it was,
+Condenser clears it after it. Once it's cleared Condenser drops any map a later
+processor makes, since that would map the source partway through the pipeline
+rather than the files you wrote. Losing a map logs a warning naming the
+processor; losing `true`, e.g. to an ERB template, is expected and logged at
+debug. Only a String is exported.
 
 ### Depending on files that aren't assets
 
@@ -599,8 +610,11 @@ condenser = Condenser.new('app/assets', sourcemap: true)
 | `:linked` | yes | yes | no |
 | `:headers` | yes | no | yes |
 
-Anything else raises an `ArgumentError`. `RolldownProcessor` and
-`SassTransformer` make a map whenever the setting is on. The setting is part of
+Anything else raises an `ArgumentError`. With the setting on, `RolldownProcessor`
+and `SassTransformer` make a map of a file as written; one a template or
+transformer rewrote first (`.scss.erb`, `.js.erb`, an SVG imported as
+JavaScript) has none, since its map would be of the rewritten source rather than
+the file you wrote. The setting is part of
 the cache keys and etags, so switching between values rebuilds the assets once.
 
 The map is at the asset's path plus `.map` (`application-<etag>.js.map`,
@@ -646,7 +660,9 @@ declaration, so a declaration in the minified CSS points to its rule's line.
 
 The processors that rewrite the CSS without updating the map clear it, since
 their output no longer matches: `CSSMediaCombinerProcessor`,
-`PurgeCSSProcessor`, `TailwindProcessor` and `SassMinifier`.
+`PurgeCSSProcessor`, `TailwindProcessor` and `SassMinifier`. A stylesheet one of
+them processed then has no map, even with the default minifier, which would
+otherwise map the rewritten CSS as `app.css`.
 
 ### Importing JSON
 

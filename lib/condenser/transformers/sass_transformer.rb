@@ -81,6 +81,10 @@ class Condenser::SassTransformer < Condenser::Processor
     context = environment.new_context_class(source_file: input[:source_file], content_type: 'text/css')
     importer = @importer_class.new(environment, input)
     functions = @function_context.new(context: context, environment: environment, asset: input)
+    # Dart Sass can start a map but not take one, so a map is made only from
+    # the stylesheet as written (input[:sourcemap] is true), and an incoming
+    # one is cleared
+    make_map = input[:sourcemap] == true
 
     result = ::Sass.compile_string(importer.source(self.class.syntax), **{
       syntax: self.class.syntax,
@@ -89,12 +93,12 @@ class Condenser::SassTransformer < Condenser::Processor
       importers: [importer],
       functions: sass_functions(functions),
       logger: @logger || Condenser::Sass::Logger.new(environment.logger),
-      source_map: !!environment.sourcemap,
-      source_map_include_sources: !!environment.sourcemap
+      source_map: make_map,
+      source_map_include_sources: make_map
     }.merge(@sass_config))
 
     input[:source] = result.css
-    input[:sourcemap] = sourcemap(result.source_map, importer) if environment.sourcemap
+    input[:sourcemap] = make_map && sourcemap(result.source_map, importer)
     input[:linked_assets].merge(context.links)
     input[:process_dependencies].merge(context.dependencies)
     input[:file_dependencies].merge(context.file_dependencies)
