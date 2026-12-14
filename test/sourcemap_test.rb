@@ -355,6 +355,32 @@ class SourcemapTest < ActiveSupport::TestCase
     assert_nil @env.find('vendor.js')
   end
 
+  test 'the etag goes before the whole extension of a .js.map or .css.map file' do
+    file 'vendor.js.map', '{"version":3,"sources":["vendor.js"],"mappings":""}'
+    file 'theme.css.map', '{"version":3,"sources":["theme.css"],"mappings":""}'
+
+    vendor = @env.find_export('vendor.js.map')
+    assert_equal "vendor-#{vendor.etag}.js.map", vendor.path
+    assert_equal "vendor-#{vendor.etag}.js.map", @env.find('vendor.js.map').path
+    theme = @env.find_export('theme.css.map')
+    assert_equal "theme-#{theme.etag}.css.map", theme.path
+
+    manifest = Condenser::Manifest.new(@env, dir: @dir)
+    manifest.compile('vendor.js.map')
+    assert File.exist?(File.join(@dir, "vendor-#{vendor.etag}.js.map"))
+    assert_equal "vendor-#{vendor.etag}.js.map", JSON.parse(File.read(manifest.filename))['vendor.js.map']['path']
+  end
+
+  test 'path_with_etag puts the etag before the last registered extension' do
+    assert_equal 'vendor-ab12.js.map',    @env.path_with_etag('vendor.js.map', 'ab12')
+    assert_equal 'lib/theme-ab12.css.map', @env.path_with_etag('lib/theme.css.map', 'ab12')
+    assert_equal 'tiles-ab12.map',        @env.path_with_etag('tiles.map', 'ab12')
+    assert_equal 'jquery.min-ab12.js',    @env.path_with_etag('jquery.min.js', 'ab12')
+    assert_equal 'app.js-ab12.erb',       @env.path_with_etag('app.js.erb', 'ab12')
+    assert_equal 'data.v2-ab12.unknown',  @env.path_with_etag('data.v2.unknown', 'ab12')
+    assert_equal 'v1.2/LICENSE',          @env.path_with_etag('v1.2/LICENSE', 'ab12')
+  end
+
   test 'the server serves a .js.map or .css.map file' do
     rolldown
     file 'vendor.js.map', '{"version":3,"sources":["vendor.js"],"mappings":""}'

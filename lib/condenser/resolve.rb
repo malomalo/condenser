@@ -238,7 +238,23 @@ class Condenser
       end
       dir.empty? ? nil : dir
     end
-    
+
+    # The path an asset is served and written at, with +etag+ before its
+    # last registered extension, which can be compound:
+    #
+    #     path_with_etag('vendor.js.map', 'ab12')  # => "vendor-ab12.js.map"
+    #     path_with_etag('jquery.min.js', 'ab12')  # => "jquery.min-ab12.js"
+    #
+    # Without a registered extension it goes before the last one.
+    def path_with_etag(filename, etag)
+      extension = decompose_path(filename)[2]&.last
+      if extension && filename.end_with?(extension)
+        "#{filename.delete_suffix(extension)}-#{etag}#{extension}"
+      else
+        filename.sub(/\.(\w+)$/) { |ext| "-#{etag}#{ext}" }
+      end
+    end
+
     def decompose_path(path, base=nil)
       dirname = if base && path.start_with?('.')
         if has_dir?(base)

@@ -19,7 +19,7 @@ class Condenser
     end
     
     def path
-      filename.sub(/\.(\w+)$/) { |ext| "-#{etag}#{ext}" }
+      @environment.path_with_etag(filename, etag)
     end
     
     def content_type
