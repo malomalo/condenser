@@ -501,6 +501,7 @@ class Condenser
           # run this block
           @source = data[:source]
           @sourcemap = data[:sourcemap]
+          @sourcemap_cleared = data[:sourcemap_cleared]
           @filename = data[:filename]
           @content_types = data[:content_type]
           @digest = data[:digest]
@@ -530,6 +531,7 @@ class Condenser
       
       @source = result[:source]
       @sourcemap = result[:sourcemap]
+      @sourcemap_cleared = result[:sourcemap_cleared]
       @filename = result[:filename]
       @content_types = result[:content_type]
       @digest = result[:digest]
@@ -628,15 +630,28 @@ class Condenser
     # Calls the processor with +data+. If there's a map and the processor
     # changed the source but not the map, the map no longer matches the
     # source, so it's cleared: a missing map is fine, a wrong one isn't.
+    #
+    # Once a map is cleared, by the processor or here, it stays cleared
+    # (data[:sourcemap_cleared]): a map a later processor makes, such as the
+    # minifier's, would map the source as it is partway through the
+    # pipeline, which isn't a file anyone wrote, instead of the originals.
     def call_processor(processor, data)
-      return processor.call(@environment, data) unless data[:sourcemap]
+      unless data[:sourcemap]
+        processor.call(@environment, data)
+        data[:sourcemap] = nil if data[:sourcemap_cleared]
+        return
+      end
 
       source = data[:source].dup
       sourcemap = data[:sourcemap].dup
       processor.call(@environment, data)
       if data[:sourcemap] == sourcemap && data[:source] != source
-        @environment.logger.debug { "#{processor.name} changed #{self.filename} without updating its source map, so it's cleared" }
+        @environment.logger.warn { "#{processor.name} changed #{self.filename} without updating its source map, so it has none" }
         data[:sourcemap] = nil
+        data[:sourcemap_cleared] = true
+      elsif data[:sourcemap].nil?
+        @environment.logger.warn { "#{processor.name} cleared the source map of #{self.filename}, so it has none" }
+        data[:sourcemap_cleared] = true
       end
     end
     private :call_processor
@@ -663,6 +678,8 @@ class Condenser
             # The map processing made (e.g. SassTransformer's), for the
             # exporters and minifier to update or clear
             sourcemap: (@sourcemap if @environment.sourcemap),
+            # Whether processing cleared a map, so exporting doesn't make one
+            sourcemap_cleared: @sourcemap_cleared,
             linked_assets: [],
             process_dependencies: [],
             export_dependencies: []

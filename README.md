@@ -278,8 +278,11 @@ when the environment's `sourcemap` is on. A processor that changes
 it to `nil`, as `CSSMediaCombinerProcessor`, `PurgeCSSProcessor` and
 `SassMinifier` do. A missing map is fine, a map that doesn't match the output
 isn't, so if a processor changes the source but leaves the map as it was,
-Condenser clears the map after it (and logs that at debug). Condenser exports
-whatever map the last processor leaves.
+Condenser clears the map after it. Either way, once a map is cleared Condenser
+logs a warning naming the processor, and drops any map a later processor makes
+(such as the minifier's), since that would map the source as it was partway
+through the pipeline rather than the files you wrote. Otherwise Condenser
+exports whatever map the last processor leaves.
 
 ### Depending on files that aren't assets
 
@@ -646,7 +649,10 @@ declaration, so a declaration in the minified CSS points to its rule's line.
 
 The processors that rewrite the CSS without updating the map clear it, since
 their output no longer matches: `CSSMediaCombinerProcessor`,
-`PurgeCSSProcessor`, `TailwindProcessor` and `SassMinifier`.
+`PurgeCSSProcessor`, `TailwindProcessor` and `SassMinifier`. A stylesheet one of
+them processed then has no map, even with the default minifier, which would
+otherwise map the rewritten CSS as `app.css`. A plain `.css` stylesheet one of
+them rewrote never had a map to clear, so the minifier still maps it.
 
 ### Importing JSON
 
