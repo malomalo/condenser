@@ -397,6 +397,51 @@ class SourcemapTest < ActiveSupport::TestCase
     assert_equal 404, last_response.status
   end
 
+  test 'the server only serves a map at the URL plus .map' do
+    rolldown(sourcemap: true)
+    file 'jquery.min.js', "console.log('jquery');\n"
+    main = @env.find('main.js').export
+    jquery = @env.find('jquery.min.js').export
+    assert main.sourcemap
+    assert jquery.sourcemap
+
+    get "/assets/jquery.min.js.map"
+    assert_equal 200, last_response.status
+    assert_equal jquery.sourcemap, last_response.body
+
+    # "main" and "jquery.min" resolve to main.js and jquery.min.js, but have
+    # no registered extension, so these aren't their maps
+    get "/assets/main.map"
+    assert_equal 404, last_response.status
+
+    get "/assets/jquery.min.map"
+    assert_equal 404, last_response.status
+
+    get "/assets/#{main.path.delete_suffix('.js')}.map"
+    assert_equal 404, last_response.status
+  end
+
+  # Makes a map for any asset, as an exporter for another type could.
+  class MappingExporter < Condenser::Processor
+    def call(environment, input)
+      input[:sourcemap] = JSON.generate(version: 3, sources: [input[:filename]], mappings: '')
+    end
+  end
+
+  test 'the server serves the map of an export of any type' do
+    @env = environment(sourcemap: :headers)
+    @env.register_exporter('image/svg+xml', MappingExporter.new)
+    file 'icon.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+    export = @env.find('icon.svg').export
+
+    get "/assets/#{export.path}.map"
+    assert_equal 200, last_response.status
+    assert_equal export.sourcemap, last_response.body
+
+    get "/assets/icon.svg.map"
+    assert_equal 200, last_response.status
+  end
+
   test 'the server 404s a map that is not exported' do
     rolldown
     export = @env.find('main.js').export

@@ -77,11 +77,15 @@ class Condenser
       # Look up the asset.
       asset = @condenser.find_export(path, npm: true)
 
-      # A JavaScript or CSS export's source map is at its URL plus ".map".
-      # A "vendor.js.map" asset is served first, unless its etag isn't the
-      # fingerprint, which is then the etag of "vendor.js" and its map.
-      if path.end_with?('.js.map', '.css.map') && (asset.nil? || (fingerprint && asset.etag != fingerprint))
-        asset = @condenser.find_export(path.delete_suffix('.map'), npm: true)&.sourcemap_export || asset
+      # An export's source map is at its URL plus ".map", so a path with a
+      # registered extension before ".map" ("vendor.js.map", not "tiles.map"
+      # or "jquery.min.map") can be one. A "vendor.js.map" asset is served
+      # first, unless its etag isn't the fingerprint, which is then the etag
+      # of "vendor.js" and its map.
+      mapped = path.delete_suffix('.map')
+      if mapped != path && !@condenser.decompose_path(mapped)[2].to_a.empty? &&
+          (asset.nil? || (fingerprint && asset.etag != fingerprint))
+        asset = @condenser.find_export(mapped, npm: true)&.sourcemap_export || asset
       end
 
       if asset.nil?
